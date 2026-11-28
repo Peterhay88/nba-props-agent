@@ -62,7 +62,11 @@ class Espn:
                     except (ValueError, IndexError):
                         continue
                     m = meta[eid]
-                    g.update({"event_id": eid, "date": parse_ts(m["gameDate"]),
+                    try:
+                        margin = abs(float(m.get("homeTeamScore", 0)) - float(m.get("awayTeamScore", 0)))
+                    except (TypeError, ValueError):
+                        margin = 0
+                    g.update({"event_id": eid, "date": parse_ts(m["gameDate"]), "margin": margin,
                               "home": m.get("atVs") == "vs", "opp_id": str(m.get("opponent", {}).get("id"))})
                     out.append(g)
             break

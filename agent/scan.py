@@ -103,7 +103,8 @@ def evaluate_event(ev, espn, injuries, standings, spread):
                 mins = [x["min"] for x in gl[:10]]
                 if missed >= 2:
                     reason = "returning from absence"
-                elif len(mins) >= 5 and mins[0] < 0.65 * (sum(mins[1:]) / len(mins[1:])):
+                elif (len(mins) >= 5 and mins[0] < 0.65 * (sum(mins[1:]) / len(mins[1:]))
+                      and gl[0].get("margin", 0) < 18):   # low minutes in a blowout isn't a restriction
                     reason = "minutes drop (possible restriction)"
             if reason:
                 seen_players[pn] = None
