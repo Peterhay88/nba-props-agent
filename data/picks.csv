@@ -149,3 +149,4 @@ pick_id,date,run,n,type,legs,odds_event_id,espn_event_id,game,tip_utc,player,sta
 20261129-4,2026-11-29,main,4,single,,a05c295062d5e2b8e9fa633c2797880e,401910047,Nets @ Hornets,2026-11-28T23:10:00+00:00,Sion James,pts,4.5,Neds,1.58,0.0362,0.656,6.6,5.5,1.92,7,250,Last 10: 7/10 over,suggested,1,,,core
 20261129-5,2026-11-29,main,5,multi,20261129-1+20261129-2,,,,2026-11-28T23:10:00+00:00,#1 + #2,,,Mixed,2.22,,,,,,,250,,suggested,1,,,
 20261129-6,2026-11-29,update,6,single,,a05c295062d5e2b8e9fa633c2797880e,401910047,Nets @ Hornets,2026-11-28T23:10:00+00:00,Naz Reid,ast,1.5,TAB,1.35,0.0316,0.764,2.6,2.5,1.90,10,250,Last 10: 10/10 over; Home split -17%,suggested,1,,,extra
+20261129-7,2026-11-29,update,7,single,,2f2c60fafdc3fd106d71517a9de4f2b1,401910046,Magic @ Wizards,2026-11-28T22:10:00+00:00,Bilal Coulibaly,reb,3.5,Sportsbet,1.58,0.0387,0.657,4.8,4.5,2.05,7,250,Last 10: 7/10 over,suggested,1,,,extra
