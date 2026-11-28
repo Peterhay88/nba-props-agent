@@ -256,13 +256,14 @@ def main():
                 withdrawn.append((p, reason))
             elif note:
                 repriced.append((p, note))
-        picked_players = {norm(p["player"]) for p in todays if p["type"] == "single"}
-        ranked = [c for c in ranked if c["pn"] not in picked_players]
+
 
     # max 4 picks a day across ALL runs: update runs only fill slots the morning didn't use or that were withdrawn
     # Live: max 4 picks a day across ALL runs. Test mode: up to 4 per run, tagged core (within the daily 4) or extra.
     active = sum(1 for p in todays if p["type"] == "single" and p["status"] == "suggested")
     core_left = max(0, MAX_BETS_DAY - active)
+    picked_players = {norm(p["player"]) for p in todays if p["type"] == "single"}
+    ranked = [c for c in ranked if c["pn"] not in picked_players]
     slots = ctx["slots"] if DRY_RUN else max(0, min(ctx["slots"], core_left))
     chosen = ranked[:slots]
     for c in chosen:
@@ -312,7 +313,7 @@ def main():
     foot = (f"Day room ${max(ctx['day_room'], 0):,.0f} · week room ${max(ctx['week_room'], 0):,.0f} · "
             f"bets {ctx['bets_today']} of 4 · odds credits left {odds.credits_left}")
     if run == "main":
-        msg = [f"{head}Props agent · 10:00 run · {when}",
+        msg = [f"{head}Props agent · main scan · {when}",
                f"{len(singles)} qualified · {len(evs)} games scanned", ""]
         msg += lines if lines else ["No bets qualified today. No bet is a fine result."]
         if skip_txt:
