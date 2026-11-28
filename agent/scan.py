@@ -339,6 +339,7 @@ def main():
                 f"{len(evs)} game(s) re-checked, nothing new qualified{skipped}.")
     print("\n".join(lines) or "no picks")
     print("Skipped:", skip_txt)
+    print("Skip detail:\n  " + "\n  ".join(skips))
     print("Credits left:", odds.credits_left)
 
 
