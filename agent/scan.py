@@ -2,7 +2,7 @@
 import argparse
 from datetime import timedelta
 from . import odds, store, tg, rules, sync
-from .config import (BOOKS, ODDS_MIN, ODDS_MAX, MIN_EDGE, MARKET_WEIGHT, ALT_MARGIN, KEEP_PRICE_DROP, KEEP_MIN_EDGE, MAX_BETS_DAY, SEASON_END_SKIP, BLOWOUT_SPREAD, MIN_GAMES,
+from .config import (BOOKS, ODDS_MIN, ODDS_MAX, MIN_EDGE, MARKET_WEIGHT, ALT_MARGIN, KEEP_PRICE_DROP, KEEP_MIN_EDGE, MAX_BETS_DAY, MODEL_VERSION, MIN_EXP_MIN, MAX_MIN_SD, STARTER_MIN, MAX_STEPS_BELOW, TAB_PREMIUM, ENABLE_MULTI, SEASON_END_SKIP, BLOWOUT_SPREAD, MIN_GAMES,
                      SLATE_HOURS, DRY_RUN, STAT_NAME)
 from .espn import Espn, tkey
 from .model import project, prob_over
@@ -77,6 +77,7 @@ def evaluate_event(ev, espn, injuries, standings, spread):
     game_label = f"{ev['away_team'].split()[-1]} @ {ev['home_team'].split()[-1]}"
     cands = []
     seen_players = {}
+    exp_mins = {}
     for (pn, stat), rec in props.items():
         if pn in seen_players and seen_players[pn] is None:
             continue
@@ -106,6 +107,14 @@ def evaluate_event(ev, espn, injuries, standings, spread):
                 elif (len(mins) >= 5 and mins[0] < 0.65 * (sum(mins[1:]) / len(mins[1:]))
                       and gl[0].get("margin", 0) < 18):   # low minutes in a blowout isn't a restriction
                     reason = "minutes drop (possible restriction)"
+                else:
+                    avg_m = sum(mins) / len(mins)
+                    sd_m = (sum((m - avg_m) ** 2 for m in mins) / len(mins)) ** 0.5
+                    exp_mins[pn] = avg_m
+                    if avg_m < MIN_EXP_MIN:
+                        reason = f"low minutes (avg {avg_m:.0f})"
+                    elif sd_m > MAX_MIN_SD:
+                        reason = f"unstable minutes (+/-{sd_m:.0f})"
             if reason:
                 seen_players[pn] = None
                 recheck["skip"][pn] = reason
@@ -114,6 +123,8 @@ def evaluate_event(ev, espn, injuries, standings, spread):
         gl = seen_players[pn]
         if not gl:
             continue
+        if stat == "pts" and exp_mins.get(pn, 0) >= STARTER_MIN:
+            continue   # v2: starters' points props are the sharpest market (v1: -11%)
         sd = standings.get(opp_key)
         opp_def = sd[1] / lg_pa if sd and lg_pa else None
         pace = (sd[0] + sd[1]) / lg_tot if sd and lg_tot else None
@@ -123,19 +134,14 @@ def evaluate_event(ev, espn, injuries, standings, spread):
         ref = min(pool, key=lambda x: abs(x[2] - 1.90)) if pool else None
         if not ref:
             continue
-        offers = {}
-        for book, point, px in rec["alts"] + rec["main"]:
-            if point not in offers or px > offers[point][1]:
-                offers[point] = (book, px)
-        recheck["lines"][(pn, stat)] = {"offers": offers, "mu": mu, "sigma": sigma, "last": last}
-        best_by_line = {}
-        for book, point, px in rec["alts"] + rec["main"]:
-            if ODDS_MIN <= px <= ODDS_MAX and point <= ref[1]:
-                if point not in best_by_line or px > best_by_line[point][1]:
-                    best_by_line[point] = (book, px)
+        offers = best_prices(rec["alts"] + rec["main"])
+        season = [g[stat] for g in gl]
+        recheck["lines"][(pn, stat)] = {"offers": offers, "mu": mu, "sigma": sigma, "last": last, "season": season}
+        best_by_line = {pt: bp for pt, bp in offers.items()
+                        if ODDS_MIN <= bp[1] <= ODDS_MAX and ref[1] - MAX_STEPS_BELOW <= pt <= ref[1]}
         best = None
         for point, (book, px) in best_by_line.items():
-            p_model, hits = prob_over(point, mu, sigma, last)
+            p_model, hits = prob_over(point, mu, sigma, last, season)
             p_market = (1 / px) / (1 + ALT_MARGIN)
             p = (1 - MARKET_WEIGHT) * p_model + MARKET_WEIGHT * p_market
             edge = p * px - 1
@@ -152,6 +158,26 @@ def evaluate_event(ev, espn, injuries, standings, spread):
     return cands, skips, recheck
 
 
+def best_prices(entries):
+    """{point: (book, price)}. TAB only counts if it beats Sportsbet/Neds by TAB_PREMIUM; never TAB-only."""
+    other, tab = {}, {}
+    for book, point, px in entries:
+        d = tab if book == "tab" else other
+        if point not in d or px > d[point]:
+            d[point] = px
+    books = {}
+    for book, point, px in entries:
+        if book != "tab" and px == other.get(point):
+            books.setdefault(point, book)
+    out = {}
+    for point, px in other.items():
+        if point in tab and tab[point] >= px + TAB_PREMIUM:
+            out[point] = ("tab", tab[point])
+        else:
+            out[point] = (books[point], px)
+    return out
+
+
 def recheck_pick(p, rc):
     """Returns (keep, withdraw_reason, note). Withdraw only for a real reason; small price moves are tolerated."""
     if "game_skip" in rc:
@@ -164,7 +190,7 @@ def recheck_pick(p, rc):
     if not st or line not in st["offers"]:
         return False, f"o{p['line']} no longer offered by Sportsbet, Neds or TAB (market pulled)", ""
     book, px = st["offers"][line]
-    p_model, _ = prob_over(line, st["mu"], st["sigma"], st["last"])
+    p_model, _ = prob_over(line, st["mu"], st["sigma"], st["last"], st.get("season"))
     p_market = (1 / px) / (1 + ALT_MARGIN)
     edge = ((1 - MARKET_WEIGHT) * p_model + MARKET_WEIGHT * p_market) * px - 1
     orig = float(p["odds"])
@@ -189,8 +215,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default="main")
     run = ap.parse_args().run
-    sync.process_updates()
-    sync.settle()
+    preview = run == "preview"   # dry check of tomorrow's slate: no Telegram, nothing saved
+    if preview:
+        tg.send = lambda *a, **k: print("[preview, not sent]")
+        store.save_picks = lambda rows: print(f"[preview, {len(rows)} rows not saved]")
+        run = "main"
+    else:
+        sync.process_updates()
+        sync.settle()
     today = syd_date()
     if today.isoformat() >= SEASON_END_SKIP:
         print("Season-end skip window")
@@ -205,7 +237,7 @@ def main():
         return
     now = now_utc()
     evs = [e for e in odds.events()
-           if now + timedelta(minutes=10) < parse_ts(e["commence_time"]) < now + timedelta(hours=SLATE_HOURS)]
+           if now + timedelta(minutes=10) < parse_ts(e["commence_time"]) < now + timedelta(hours=40 if preview else SLATE_HOURS)]
     if not evs:
         if run == "main":
             tg.send(f"{head}Props agent: no NBA games on today's slate.")
@@ -265,7 +297,7 @@ def main():
     core_left = max(0, MAX_BETS_DAY - active)
     picked_players = {norm(p["player"]) for p in todays if p["type"] == "single"}
     ranked = [c for c in ranked if c["pn"] not in picked_players]
-    slots = ctx["slots"] if DRY_RUN else max(0, min(ctx["slots"], core_left))
+    slots = max(0, min(ctx["slots"], core_left))   # v2: test mode mirrors live (4 a day across all runs)
     chosen = ranked[:slots]
     for c in chosen:
         amt, pct = rules.stake(c["edge"], ctx)
@@ -279,7 +311,7 @@ def main():
                          "edge": f"{c['edge']:.4f}", "model_p": f"{c['p']:.3f}", "mu": f"{c['mu']:.1f}",
                          "ref_line": f"{c['ref_line']:g}", "ref_odds": f"{c['ref_odds']:.2f}", "hits10": c["hits"],
                          "stake": amt, "flags": c["flags"], "status": "suggested", "dry_run": "1" if DRY_RUN else "0",
-                         "tier": "core" if core_left > 0 else "extra"})
+                         "tier": "core" if core_left > 0 else "extra", "version": MODEL_VERSION})
         core_left -= 1
         lines.append(fmt_pick(next_n, c, amt, pct) + ("" if new_rows[-1]["tier"] == "core" else "\n   (extra: beyond the live 4-a-day cap)"))
         buttons.append([{"text": f"#{next_n} Placed", "callback_data": f"P|{pid}"},
@@ -287,7 +319,7 @@ def main():
         next_n += 1
     # multi option: top two singles from different games
     singles = [r for r in new_rows if r["type"] == "single"]
-    if run == "main" and len(singles) >= 2:
+    if ENABLE_MULTI and run == "main" and len(singles) >= 2:
         a = singles[0]
         b = next((r for r in singles[1:] if r["odds_event_id"] != a["odds_event_id"]), None)
         amt, _ = rules.stake(0, ctx, multi=True)
@@ -314,7 +346,7 @@ def main():
     foot = (f"Day room ${max(ctx['day_room'], 0):,.0f} · week room ${max(ctx['week_room'], 0):,.0f} · "
             f"bets {ctx['bets_today']} of 4 · odds credits left {odds.credits_left}")
     if run == "main":
-        msg = [f"{head}Props agent · main scan · {when}",
+        msg = [f"{head}Props agent {MODEL_VERSION} · main scan · {when}",
                f"{len(singles)} qualified · {len(evs)} games scanned", ""]
         msg += lines if lines else ["No bets qualified today. No bet is a fine result."]
         if skip_txt:

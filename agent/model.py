@@ -41,8 +41,12 @@ def project(games, stat, is_home, opp_def, pace, teammate_out):
     return mu, max(sd, floor), last, flags
 
 
-def prob_over(line, mu, sigma, last):
+def prob_over(line, mu, sigma, last, season=None):
+    from .config import HOT_CAP
     model = 1 - NormalDist(mu, sigma).cdf(line)
     hits = sum(1 for x in last if x > line)
     emp = (hits + 1) / (len(last) + 2)
+    if season:   # don't let a hot streak run far ahead of the season-long hit rate
+        s_rate = (sum(1 for x in season if x > line) + 1) / (len(season) + 2)
+        emp = min(emp, s_rate + HOT_CAP)
     return min(0.65 * model + 0.35 * emp, 0.90), hits
