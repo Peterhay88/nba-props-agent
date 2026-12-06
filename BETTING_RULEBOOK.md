@@ -81,3 +81,16 @@ Log for each bet: date, game, player, market, line, bookie, odds, stake, agent e
 - **Unplaced picks are withdrawn only for a stated reason:** new injury or minutes news, the line no longer offered, or the edge gone (below 1%, or the price fell more than 5c and the edge is below 3%). Small price moves get a "STILL ON" message instead.
 - **Tap Placed as soon as you bet,** so a later scan knows you're on it.
 - Withdrawn picks are graded but kept out of the test record.
+
+## 13. Model v2 (from 7 Dec 2026, after the 183-pick v1 review)
+v1 result: 183 picks, 63.4% won vs 65.9% break-even, -3.5% return. The model was overconfident (predicted 72%), and short-minutes games caused the losses (14% won when a player played 6+ min below his average; 68% won otherwise).
+v2 changes:
+- Minutes: skip players averaging under 22 min, or whose minutes swing more than +/-6, over their last 10.
+- No points props for starters (28+ min). Starters' rebounds/assists and bench (22+ min) points only.
+- Only the main line or one line below it.
+- Probability = 70% bookie price, 30% model (was 50/50). Minimum edge 3% on that stricter figure.
+- A hot streak can't count for more than 10 points above the player's season hit rate.
+- TAB price used only if it beats Sportsbet/Neds by 3c+.
+- Blowout skip at a 10+ point spread (was 12.5). No multis.
+- Test mode mirrors live: max 4 picks a day across all scans.
+**Go/no-go:** after ~150 v2 picks, go live only if the win rate beats break-even by 3+ points (return above about +4%). Otherwise shelve the props agent.
